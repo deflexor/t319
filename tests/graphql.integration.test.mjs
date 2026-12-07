@@ -14,11 +14,7 @@ const integrationUserIds = [];
 after(async () => {
   for (const userId of integrationUserIds) {
     await queryDatabase(
-      [
-        'DELETE FROM transactions',
-        'WHERE account_from IN (SELECT id FROM accounts WHERE user_id = $1)',
-        '   OR account_to IN (SELECT id FROM accounts WHERE user_id = $1)',
-      ].join('\n'),
+      'DELETE FROM transactions WHERE account_from IN (SELECT id FROM accounts WHERE user_id = $1) OR account_to IN (SELECT id FROM accounts WHERE user_id = $1)',
       [userId],
     );
     await queryDatabase('DELETE FROM accounts WHERE user_id = $1', [userId]);
@@ -291,8 +287,28 @@ test('transfer is one persisted ledger row and changes both account balances ato
     await createIntegrationUser(['USD', 'USD']);
   const amount = '1.00';
   const idempotencyKey = 'integration-transfer-' + randomUUID();
+  const fundingKey = 'integration-transfer-funding-' + randomUUID();
+  const depositMutation = [
+    'mutation Deposit($accountId: Int!, $amount: String!, $idempotencyKey: String!) {',
+    '  deposit(accountId: $accountId, amount: $amount, idempotencyKey: $idempotencyKey) { id amount status }',
+    '}',
+  ].join('\\n');
+  const funding = await request(depositMutation, {
+    accountId: fromAccountId,
+    amount: '5.00',
+    idempotencyKey: fundingKey,
+  });
+  assert.equal(funding.errors, undefined, JSON.stringify(funding.errors));
+  const fundingRows = await readTransactionsByKeys([fundingKey]);
+  assert.equal(fundingRows.length, 1);
+  assert.equal(fundingRows[0].account_to, fromAccountId);
+  assert.equal(fundingRows[0].amount, '5.00');
+  assert.equal(fundingRows[0].status, 'COMPLETED');
+
   const beforeFrom = await readAccountState(fromAccountId);
   const beforeTo = await readAccountState(toAccountId);
+  assert.equal(beforeFrom.balance, '5.00');
+  assert.equal(beforeFrom.available, '5.00');
   assert.equal(beforeFrom.currency, beforeTo.currency);
 
   const transferMutation = [
