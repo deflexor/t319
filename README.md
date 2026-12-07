@@ -652,14 +652,18 @@ The output is presented compactly: each account contains its currency, balance, 
 
 ## Tests
 
-`npm run test:integration` runs HTTP-level GraphQL tests against an already-running instance. `make test` runs them through Compose.
+`npm run test:integration` runs GraphQL integration tests against an already-running instance and requires both `GRAPHQL_URL` and `DATABASE_URL` to be reachable from the test process. `make test` runs them through Compose, where both connections are configured automatically.
 
 The integration suite checks:
 
 - `Query.user` for Alice, Bob and Charlie, including seeded balance and available values.
-- Deposit idempotency.
-- Two simultaneous withdrawals against a small balance: only one may succeed.
-- Atomic transfer between same-currency accounts.
+- Deposit idempotency, including a direct SQL assertion that exactly one ledger row is persisted.
+- Two simultaneous withdrawals against one funded account: only one may succeed and only the successful withdrawal may appear in the ledger.
+- Atomic transfer, verified as one database row with both account references, matching source/destination balance deltas, and a conserved combined balance.
+- Idempotency-key conflicts leave the original database row and account balance unchanged.
+- Account balances and available funds returned by GraphQL are independently recomputed from persisted PostgreSQL transaction rows.
+
+Mutation tests create isolated temporary users/accounts and remove their rows during test teardown, so rerunning `make test` does not modify the seeded Alice, Bob or Charlie wallets.
 
 GitHub Actions runs database migrations, builds the project and executes the integration suite on pull requests.
 
