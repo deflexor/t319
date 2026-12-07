@@ -11,10 +11,19 @@ permissions:
 jobs:
   compose-integration:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: source
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Download source archive (avoid Git SHA-1/SHA-256 checkout mismatch)
+        working-directory: .
+        env:
+          REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          mkdir -p source
+          curl --fail --location --silent --show-error \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${REF}" \
+            | tar -xz --strip-components=1 -C source
       - name: Build and start the complete Compose stack
         run: docker compose up --build -d
       - name: Wait for the load-balanced API
