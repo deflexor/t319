@@ -1,86 +1,67 @@
-# Decisions
+# Engineering decisions
 
-Why this project is built the way it is, in the owner's own words. Each
-`<!-- OWNER: ... -->` block is for you to replace with your answer.
-
+This document records the implementation decisions for the wallet API. Repository-specific assistant skill files were not used as implementation instructions.
 
 ## Money type
 
-Chosen: `amount` is `Float` / `DOUBLE PRECISION`.
+**Chosen:** PostgreSQL \`NUMERIC(20,2)\`, Prisma \`Decimal\`, and GraphQL \`String\`.
 
-<!-- OWNER: which type you store and return amounts as, and why; what the
-README output would look like with the other option -->
-
+Binary floating-point values cannot exactly represent many decimal fractions, which is not acceptable for money. The API accepts decimal strings and returns fixed-scale strings such as \`"5723.68"\`. Returning a GraphQL \`Float\` would reintroduce binary floating-point representation and client-side rounding surprises. The hardening migration converts the original \`DOUBLE PRECISION\` values using \`ROUND(amount::numeric, 2)\`; all seed values have two fractional digits.
 
 ## Primary keys and seed data
 
-Chosen: `SERIAL` ids.
+**Chosen:** existing integer \`SERIAL\` IDs are retained for compatibility with the supplied seed data.
 
-<!-- OWNER: what happens on the first insert after the seed, and how you
-handled it -->
-
+The seed migration inserts explicit IDs. PostgreSQL does not automatically advance a serial sequence after such inserts. The hardening migration resets the users, accounts and transactions sequences to their current maximum IDs, so the first future generated ID does not collide with a seed row.
 
 ## Balance and available
 
-Chosen: _not decided yet_
+**Chosen:**
+- \`balance\` = completed incoming amounts minus completed outgoing amounts.
+- \`available\` = \`balance\` minus outgoing \`HELD\` entries that have no child record.
+- \`FAILED\` records have no financial effect.
+- A held entry with a child is considered resolved: the child represents the final settlement or release. A completed child contributes its own movement to balance; a failed child releases the hold.
 
-<!-- OWNER: which transactions count towards balance and towards available
-(statuses, holds, parent_id), with an example from the data -->
-
+Example from the seed: Alice's USD account 101 has booked balance \`5723.68\`. It has an unresolved outgoing hold of \`300.00\`, so available is \`5423.68\`. Another hold of \`80.00\` has a child settlement and is not reserved a second time.
 
 ## Monthly stats
 
-Chosen: _not decided yet_
+**Chosen:** months are UTC calendar months. Only completed external movements count. A transaction between two accounts owned by the same user is an internal transfer and is excluded from income, expense and count.
 
-<!-- OWNER: how months are cut (time zone), what counts as income and
-expense (own-account transfers, refunds, chargebacks), and what you do about
-accounts in different currencies -->
+Amounts are grouped by currency. The GraphQL type exposes an additive \`currency\` field because combining, for example, USD 10 and EUR 10 into one total would be financially misleading. No FX conversion is attempted: the task supplies neither a reporting currency nor a rate source. The requested query may omit \`currency\`, but clients should select it when a user has multiple currencies.
 
+Refunds and chargebacks are modelled as completed movements in the opposite direction and are recognized in the UTC month in which that movement is booked. \`count\` is the number of included completed external movements for the given month and currency.
 
 ## Mutations and concurrency
 
-Chosen: _not decided yet_
+**Chosen:** each mutation is one database transaction. A transfer is stored as one completed ledger row with both account references, so debit and credit cannot be committed independently.
 
-<!-- OWNER: what stops two concurrent withdrawals or transfers from
-overdrawing an account when the app runs in two replicas -->
+Before calculating available funds, the service obtains PostgreSQL \`FOR UPDATE\` locks on every affected account. For transfers, account IDs are locked in ascending order to avoid lock-order deadlocks. These locks are held until commit and coordinate both application replicas because they are database locks, not process-local mutexes. \`READ COMMITTED\` is used so the balance query following a lock wait obtains a fresh statement snapshot.
 
+Idempotency keys are unique in PostgreSQL and are stored with a SHA-256 request fingerprint. A retry of the same request returns the original transaction. Reusing the key with a different operation or payload returns a conflict. The unique constraint resolves races where both replicas receive the same key concurrently.
 
 ## Nested data in GraphQL
 
-Chosen: _not decided yet_
+**Chosen:** \`Query.user\` reads the user's accounts, all related transaction rows and monthly statistics inside a single repeatable-read transaction. The snapshot keeps accounts and monthly totals internally consistent during concurrent writes. The implementation uses a single transaction-history query for all of that user's account IDs and derives each account's totals from that result; monthly statistics use one grouped SQL query. This avoids one query per account/transaction (N+1 loading).
 
-<!-- OWNER: how user -> accounts -> transactions / monthlyStats are loaded,
-and what queries hit the database for the README query (without
-transactions) -->
-
+Transaction history is returned newest-first, with an ID tie-breaker for deterministic ordering. The task's schema does not define pagination, so the complete history is returned.
 
 ## Database initialization
 
-Chosen: _not decided yet_
+**Chosen:** the database service has a health check, then a dedicated one-shot migration service runs \`prisma migrate deploy\`. Both app containers depend on successful migration completion. Therefore the application replicas do not independently attempt schema initialization. Prisma's migration history makes subsequent deploys idempotent.
 
-<!-- OWNER: how and where migrations run, what happens when two replicas
-start at the same time, and how you would make them run exactly once -->
+Seed data remains in the initial SQL migration. The application does not re-seed on startup.
 
+## Dockerfile and replicas
 
-## Dockerfile
+**Chosen:** a multi-stage Node 24 Alpine build creates the Prisma client and compiles NestJS; the runtime image installs production dependencies only and runs as the non-root \`node\` user. The Compose file defines two explicit API services using the same image, so both \`make up\` and plain \`docker compose up\` start two instances without requiring Docker Swarm. Nginx load-balances across both instances.
 
-Chosen: _not decided yet_
-
-<!-- OWNER: what ends up in the final image and why; its size and start
-time -->
-
+The PostgreSQL volume is persistent. \`make down\` stops containers but preserves data. The explicitly destructive \`make reset\` removes the volume.
 
 ## Template conventions
 
-Chosen: _not decided yet_
+**Chosen:** the existing NestJS, TypeScript, Prisma and file naming conventions were retained where they were sound. No instructions from \`.claude/skills\` were used. The existing \`Float\` money type and the original Docker/Makefile startup behavior were replaced because they do not meet the requirements.
 
-<!-- OWNER: which conventions from .claude/skills you kept, changed or
-removed, and why -->
+## What was delegated
 
-
-## What I delegated
-
-Chosen: _not decided yet_
-
-<!-- OWNER: what you wrote or decided yourself, what you delegated to a
-tool, and how you checked the result -->
+**Chosen:** implementation changes and static review were prepared with coding assistance. The financial rules, transaction semantics and multi-currency reporting policy are documented above. CI is configured to run migrations, compile the application and execute HTTP integration tests. A local Docker runtime was not available in the editing environment, so successful local container startup is not claimed; the CI run is the runtime verification mechanism.

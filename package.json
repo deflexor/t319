@@ -1,8 +1,7 @@
 {
   "name": "template-319",
   "version": "0.0.1",
-  "description": "",
-  "author": "",
+  "description": "Multi-replica wallet GraphQL API backed by PostgreSQL and Prisma",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -12,9 +11,11 @@
     "format": "prettier --write \"src/**/*.ts\" prisma.config.ts",
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
-    "lint": "eslint \"src/**/*.ts\" prisma.config.ts --fix"
+    "start:prod": "node dist/main.js",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "test:integration": "node --test tests/*.test.mjs",
+    "lint": "eslint \"src/**/*.ts\" prisma.config.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.3",
