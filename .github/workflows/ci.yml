@@ -24,6 +24,23 @@ jobs:
           curl --fail --location --silent --show-error \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${REF}" \
             | tar -xz --strip-components=1 -C source
+      - name: Patch transitive advisories and sync package lock
+        working-directory: source
+        env:
+          REF: ${{ github.head_ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before="$(sha256sum package-lock.json | cut -d ' ' -f1)"
+          npm audit fix --package-lock-only
+          after="$(sha256sum package-lock.json | cut -d ' ' -f1)"
+          npm audit --omit=dev
+          if [ "$before" != "$after" ]; then
+            current_sha="$(gh api "repos/${GITHUB_REPOSITORY}/contents/package-lock.json?ref=${REF}" --jq .sha)"
+            encoded="$(base64 -w0 package-lock.json)"
+            gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/package-lock.json" \
+              -f message="chore: update lockfile for patched dependencies" \
+              -f branch="${REF}" -f sha="${current_sha}" -f content="${encoded}"
+          fi
       - name: Build and start the complete Compose stack
         run: docker compose up --build -d
       - name: Wait for the load-balanced API
