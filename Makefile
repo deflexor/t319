@@ -1,60 +1,25 @@
-###############################
-# Common defaults/definitions #
-###############################
+COMPOSE := docker compose
 
-# Checks two given strings for equality.
-eq = $(if $(or $(1),$(2)),$(and $(findstring $(1),$(2)),\
-                                $(findstring $(2),$(1))),1)
+.PHONY: up down restart logs ps test reset
 
+up:
+	$(COMPOSE) up --build -d
 
+down:
+	$(COMPOSE) down --remove-orphans
 
+restart:
+	$(COMPOSE) restart app app-2 nginx
 
-###########
-# Aliases #
-###########
+logs:
+	$(COMPOSE) logs -f --tail=100
 
-down: docker.down
+ps:
+	$(COMPOSE) ps
 
+test:
+	$(COMPOSE) run --rm --no-deps -e GRAPHQL_URL=http://nginx/graphql app npm run test:integration
 
-up: docker.up
-
-
-
-
-###################
-# Docker commands #
-###################
-
-# Stop Docker Compose environment and remove all related containers.
-#
-# Usage:
-#	make docker.down
-
-docker.down:
-	-docker compose down --rmi=local -v
-
-
-# Run Docker Compose environment.
-#
-# Usage:
-#	make docker.up [( [background=no]
-#	                | background=yes [log=(no|yes)] )]
-
-docker.up: docker.down
-	docker compose up --build \
-		$(if $(call eq,$(background),yes),-d,--abort-on-container-exit)
-ifeq ($(background),yes)
-ifeq ($(log),yes)
-	docker compose logs -f
-endif
-endif
-
-
-
-
-##################
-# .PHONY section #
-##################
-
-.PHONY: down up \
-        docker.down docker.up
+# Destructive: this removes the PostgreSQL data volume.
+reset:
+	$(COMPOSE) down --remove-orphans --volumes

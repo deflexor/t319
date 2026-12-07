@@ -2,31 +2,68 @@ services:
   db:
     image: postgres:19
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-wallet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wallet_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-wallet}
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
 
-  app:
-    build: .
+  migrate:
+    build:
+      context: .
+      target: build
+    command: ["npm", "run", "db:migrate"]
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+      DATABASE_URL: ${DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+
+  app: &app
+    image: wallet-api:local
+    build:
+      context: .
+      target: runtime
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  app-2:
+    <<: *app
 
   nginx:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "3000:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+      app-2:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   db-data:

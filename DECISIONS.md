@@ -1,86 +1,37 @@
-# Decisions
+# Технические решения
 
-Why this project is built the way it is, in the owner's own words. Each
-`<!-- OWNER: ... -->` block is for you to replace with your answer.
+## Деньги и идентификаторы
 
+- Денежный тип в БД — PostgreSQL `NUMERIC(20,2)`, в Prisma — `Decimal`, в GraphQL — `String`. Так исключаются ошибки двоичной арифметики с плавающей точкой.
+- Миграция преобразует исходные `DOUBLE PRECISION` в `NUMERIC(20,2)` с округлением до двух знаков.
+- Существующие целочисленные ID сохранены для совместимости с начальными данными. После вставки начальных записей миграция переводит последовательности на максимальные ID.
 
-## Money type
+## Остатки и статистика
 
-Chosen: `amount` is `Float` / `DOUBLE PRECISION`.
+- `balance` = завершённые поступления минус завершённые списания.
+- `available` = `balance` минус исходящие `HELD` без дочерней записи.
+- `FAILED` не влияет на остаток. Дочерняя `COMPLETED` фиксирует движение, дочерняя `FAILED` освобождает резерв.
+- Месяцы считаются по UTC. В статистику входят только завершённые переводы между разными владельцами; переводы между счетами одного пользователя исключаются.
+- Статистика группируется по месяцу и валюте, `count` — число учтённых операций в соответствующей группе.
+- Возвраты и chargeback отражаются отдельными завершёнными операциями в обратном направлении.
 
-<!-- OWNER: which type you store and return amounts as, and why; what the
-README output would look like with the other option -->
+## Запись и конкурентный доступ
 
+- Каждая мутация выполняется в транзакции БД. Перевод — одна запись в журнале операций с ID обоих счетов, поэтому списание и зачисление не могут выполниться по отдельности.
+- Перед расчётом доступных средств сервис блокирует затронутые строки через PostgreSQL `FOR UPDATE`. При переводе счета блокируются по возрастанию ID, чтобы избежать взаимных блокировок.
+- Используется `READ COMMITTED`: запрос остатка после ожидания блокировки получает актуальный снимок данных.
+- Ключ идемпотентности уникален в БД и хранится вместе с SHA-256 отпечатком запроса. Повтор идентичного запроса возвращает прежнюю запись; другое содержимое с тем же ключом отклоняется. Уникальное ограничение защищает и от одновременных запросов к обеим репликам.
 
-## Primary keys and seed data
+## GraphQL и чтение
 
-Chosen: `SERIAL` ids.
+- `Query.user` читает счета, историю операций и месячную статистику в одной транзакции `REPEATABLE READ`, чтобы ответ был согласован при параллельной записи.
+- История загружается одним запросом для всех счетов пользователя, статистика — одним агрегирующим SQL-запросом. Это позволяет избежать N+1 запросов.
+- Операции сортируются от новых к старым с ID в качестве дополнительного критерия. Пагинация не добавлена: исходная схема её не предусматривает.
 
-<!-- OWNER: what happens on the first insert after the seed, and how you
-handled it -->
+## Запуск и инфраструктура
 
+- После проверки готовности PostgreSQL отдельный одноразовый сервис выполняет `prisma migrate deploy`. Оба API-контейнера запускаются только после успешных миграций.
+- Образ собирается в несколько этапов на Node 24 Alpine. Образ исполнения содержит только зависимости для рабочей среды и работает от пользователя `node`.
+- Compose запускает две реплики API и Nginx. Обе реплики используют одну БД; блокировки и идемпотентность обеспечиваются PostgreSQL.
+- Данные хранятся в постоянном том данных. `make down` сохраняет его, `make reset` удаляет.
 
-## Balance and available
-
-Chosen: _not decided yet_
-
-<!-- OWNER: which transactions count towards balance and towards available
-(statuses, holds, parent_id), with an example from the data -->
-
-
-## Monthly stats
-
-Chosen: _not decided yet_
-
-<!-- OWNER: how months are cut (time zone), what counts as income and
-expense (own-account transfers, refunds, chargebacks), and what you do about
-accounts in different currencies -->
-
-
-## Mutations and concurrency
-
-Chosen: _not decided yet_
-
-<!-- OWNER: what stops two concurrent withdrawals or transfers from
-overdrawing an account when the app runs in two replicas -->
-
-
-## Nested data in GraphQL
-
-Chosen: _not decided yet_
-
-<!-- OWNER: how user -> accounts -> transactions / monthlyStats are loaded,
-and what queries hit the database for the README query (without
-transactions) -->
-
-
-## Database initialization
-
-Chosen: _not decided yet_
-
-<!-- OWNER: how and where migrations run, what happens when two replicas
-start at the same time, and how you would make them run exactly once -->
-
-
-## Dockerfile
-
-Chosen: _not decided yet_
-
-<!-- OWNER: what ends up in the final image and why; its size and start
-time -->
-
-
-## Template conventions
-
-Chosen: _not decided yet_
-
-<!-- OWNER: which conventions from .claude/skills you kept, changed or
-removed, and why -->
-
-
-## What I delegated
-
-Chosen: _not decided yet_
-
-<!-- OWNER: what you wrote or decided yourself, what you delegated to a
-tool, and how you checked the result -->
