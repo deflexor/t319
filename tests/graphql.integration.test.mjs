@@ -18,7 +18,7 @@ after(async () => {
         'DELETE FROM transactions',
         'WHERE account_from IN (SELECT id FROM accounts WHERE user_id = $1)',
         '   OR account_to IN (SELECT id FROM accounts WHERE user_id = $1)',
-      ].join('\\n'),
+      ].join('\n'),
       [userId],
     );
     await queryDatabase('DELETE FROM accounts WHERE user_id = $1', [userId]);
