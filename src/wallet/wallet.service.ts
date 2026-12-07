@@ -143,7 +143,7 @@ export class WalletService {
         data: {
           accountToId: accountId,
           amount,
-          status: TransactionStatus.COMPLETED,
+          status: 'COMPLETED',
           idempotencyKey: key,
           requestHash: hash,
         },
@@ -175,7 +175,7 @@ export class WalletService {
         data: {
           accountFromId: accountId,
           amount,
-          status: TransactionStatus.COMPLETED,
+          status: 'COMPLETED',
           idempotencyKey: key,
           requestHash: hash,
         },
@@ -230,7 +230,7 @@ export class WalletService {
             accountFromId: fromAccountId,
             accountToId: toAccountId,
             amount,
-            status: TransactionStatus.COMPLETED,
+            status: 'COMPLETED',
             idempotencyKey: key,
             requestHash: hash,
           },
@@ -325,7 +325,7 @@ export class WalletService {
   ): Promise<Prisma.Decimal> {
     const completed = await tx.transaction.findMany({
       where: {
-        status: TransactionStatus.COMPLETED,
+        status: 'COMPLETED',
         OR: [{ accountFromId: accountId }, { accountToId: accountId }],
       },
       select: { amount: true, accountFromId: true, accountToId: true },
@@ -344,7 +344,7 @@ export class WalletService {
     const holds = await tx.transaction.findMany({
       where: {
         accountFromId: accountId,
-        status: TransactionStatus.HELD,
+        status: 'HELD',
         children: { none: {} },
       },
       select: { amount: true },

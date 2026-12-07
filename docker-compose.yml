@@ -2,9 +2,9 @@ services:
   db:
     image: postgres:19
     environment:
-      POSTGRES_USER: {POSTGRES_USER:-wallet}
-      POSTGRES_PASSWORD: {POSTGRES_PASSWORD:-wallet_dev_password}
-      POSTGRES_DB: {POSTGRES_DB:-wallet}
+      POSTGRES_USER: ${POSTGRES_USER:-wallet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wallet_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-wallet}
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
@@ -21,7 +21,7 @@ services:
       target: build
     command: ["npm", "run", "db:migrate"]
     environment:
-      DATABASE_URL: {DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
     depends_on:
       db:
         condition: service_healthy
@@ -35,7 +35,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: {DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://wallet:wallet_dev_password@db:5432/wallet?schema=public}
     depends_on:
       migrate:
         condition: service_completed_successfully
