@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.head_ref || github.ref_name }}
       - name: Build and start the complete Compose stack
         run: docker compose up --build -d
       - name: Wait for the load-balanced API

@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, TransactionStatus as PrismaTransactionStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   AccountType,
@@ -143,7 +143,7 @@ export class WalletService {
         data: {
           accountToId: accountId,
           amount,
-          status: 'COMPLETED',
+          status: PrismaTransactionStatus.COMPLETED,
           idempotencyKey: key,
           requestHash: hash,
         },
@@ -175,7 +175,7 @@ export class WalletService {
         data: {
           accountFromId: accountId,
           amount,
-          status: 'COMPLETED',
+          status: PrismaTransactionStatus.COMPLETED,
           idempotencyKey: key,
           requestHash: hash,
         },
@@ -230,7 +230,7 @@ export class WalletService {
             accountFromId: fromAccountId,
             accountToId: toAccountId,
             amount,
-            status: 'COMPLETED',
+            status: PrismaTransactionStatus.COMPLETED,
             idempotencyKey: key,
             requestHash: hash,
           },
@@ -325,7 +325,7 @@ export class WalletService {
   ): Promise<Prisma.Decimal> {
     const completed = await tx.transaction.findMany({
       where: {
-        status: 'COMPLETED',
+        status: PrismaTransactionStatus.COMPLETED,
         OR: [{ accountFromId: accountId }, { accountToId: accountId }],
       },
       select: { amount: true, accountFromId: true, accountToId: true },
@@ -344,7 +344,7 @@ export class WalletService {
     const holds = await tx.transaction.findMany({
       where: {
         accountFromId: accountId,
-        status: 'HELD',
+        status: PrismaTransactionStatus.HELD,
         children: { none: {} },
       },
       select: { amount: true },
@@ -363,7 +363,7 @@ export class WalletService {
     const query = [
       'SELECT',
       "  TO_CHAR(DATE_TRUNC('month', t.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,",
-      '  COALESCE(destination.currency, source.currency)::text AS currency,',
+      '  CASE WHEN destination.user_id = $1 THEN destination.currency ELSE source.currency END::text AS currency,',
       '  COALESCE(SUM(CASE WHEN destination.user_id = $1',
       '    AND source.user_id IS DISTINCT FROM $1 THEN t.amount ELSE 0 END), 0)::text AS income,',
       '  COALESCE(SUM(CASE WHEN source.user_id = $1',
@@ -377,9 +377,9 @@ export class WalletService {
       '  AND ((destination.user_id = $1 AND source.user_id IS DISTINCT FROM $1)',
       '    OR (source.user_id = $1 AND destination.user_id IS DISTINCT FROM $1))',
       "GROUP BY DATE_TRUNC('month', t.created_at AT TIME ZONE 'UTC'),",
-      '  COALESCE(destination.currency, source.currency)',
+      '  CASE WHEN destination.user_id = $1 THEN destination.currency ELSE source.currency END',
       "ORDER BY DATE_TRUNC('month', t.created_at AT TIME ZONE 'UTC'),",
-      '  COALESCE(destination.currency, source.currency)',
+      '  CASE WHEN destination.user_id = $1 THEN destination.currency ELSE source.currency END',
     ].join('\n');
 
     const rows = await tx.$queryRawUnsafe<MonthlyStatRow[]>(query, userId);
