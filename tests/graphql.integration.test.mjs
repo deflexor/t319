@@ -9,8 +9,21 @@ assert.ok(databaseUrl, 'DATABASE_URL is required for database-backed integration
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: databaseUrl });
+const integrationUserIds = [];
 
 after(async () => {
+  for (const userId of integrationUserIds) {
+    await queryDatabase(
+      [
+        'DELETE FROM transactions',
+        'WHERE account_from IN (SELECT id FROM accounts WHERE user_id = $1)',
+        '   OR account_to IN (SELECT id FROM accounts WHERE user_id = $1)',
+      ].join('\\n'),
+      [userId],
+    );
+    await queryDatabase('DELETE FROM accounts WHERE user_id = $1', [userId]);
+    await queryDatabase('DELETE FROM users WHERE id = $1', [userId]);
+  }
   await pool.end();
 });
 
@@ -26,6 +39,26 @@ async function request(query, variables = {}) {
 
 async function queryDatabase(sql, values = []) {
   return pool.query(sql, values);
+}
+
+async function createIntegrationUser(currencies) {
+  const { rows } = await queryDatabase(
+    'INSERT INTO users (name) VALUES ($1) RETURNING id',
+    ['wallet-integration-' + randomUUID()],
+  );
+  const userId = rows[0].id;
+  integrationUserIds.push(userId);
+
+  const accountIds = [];
+  for (const currency of currencies) {
+    const inserted = await queryDatabase(
+      'INSERT INTO accounts (user_id, currency) VALUES ($1, $2) RETURNING id',
+      [userId, currency],
+    );
+    accountIds.push(inserted.rows[0].id);
+  }
+
+  return { userId, accountIds };
 }
 
 function toCents(value) {
@@ -169,7 +202,7 @@ test('Query.user returns seeded users and matches balances derived directly from
 });
 
 test('deposit persists exactly once and concurrent withdrawals persist only the winner', async () => {
-  const accountId = 104;
+  const { accountIds: [accountId] } = await createIntegrationUser(['USD']);
   const before = await readAccountState(accountId);
   const depositKey = 'integration-deposit-' + randomUUID();
   const depositMutation = [
@@ -254,8 +287,8 @@ test('deposit persists exactly once and concurrent withdrawals persist only the 
 });
 
 test('transfer is one persisted ledger row and changes both account balances atomically', async () => {
-  const fromAccountId = 104;
-  const toAccountId = 302;
+  const { accountIds: [fromAccountId, toAccountId] } =
+    await createIntegrationUser(['USD', 'USD']);
   const amount = '1.00';
   const idempotencyKey = 'integration-transfer-' + randomUUID();
   const beforeFrom = await readAccountState(fromAccountId);
@@ -302,7 +335,7 @@ test('transfer is one persisted ledger row and changes both account balances ato
 });
 
 test('same idempotency key cannot be reused for a different request or alter persisted data', async () => {
-  const accountId = 104;
+  const { accountIds: [accountId] } = await createIntegrationUser(['USD']);
   const before = await readAccountState(accountId);
   const mutation = [
     'mutation Deposit($accountId: Int!, $amount: String!, $idempotencyKey: String!) {',
