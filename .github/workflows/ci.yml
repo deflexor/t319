@@ -49,6 +49,9 @@ jobs:
       - name: Print Compose logs on failure
         if: failure()
         run: docker compose logs --no-color
+      - name: Report production dependency advisories
+        continue-on-error: true
+        run: docker compose run --rm --no-deps app npm audit --omit=dev || true
       - name: Stop Compose stack
         if: always()
         run: docker compose down --volumes --remove-orphans
