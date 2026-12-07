@@ -292,7 +292,7 @@ test('transfer is one persisted ledger row and changes both account balances ato
     'mutation Deposit($accountId: Int!, $amount: String!, $idempotencyKey: String!) {',
     '  deposit(accountId: $accountId, amount: $amount, idempotencyKey: $idempotencyKey) { id amount status }',
     '}',
-  ].join('\\n');
+  ].join('\n');
   const funding = await request(depositMutation, {
     accountId: fromAccountId,
     amount: '5.00',
