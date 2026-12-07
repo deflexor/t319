@@ -6,38 +6,38 @@ Backend for a multi-currency wallet implemented with NestJS, GraphQL, Prisma 7 a
 
 Requirements: Docker Engine with the Compose plugin, and GNU Make (optional).
 
-\`\`\`bash
+```bash
 cp .env.example .env
 make up
 # Or: docker compose up --build
-\`\`\`
+```
 
 The API is available at:
 
 - GraphQL: http://localhost:3000/graphql
 - Health: http://localhost:3000/health
 
-Compose starts PostgreSQL, a one-shot migration service, two independent API containers (\`app\` and \`app-2\`) and Nginx. Nginx distributes requests between the two API containers. Both replicas use the same PostgreSQL database; all critical state and idempotency keys are stored in the database, not in process memory.
+Compose starts PostgreSQL, a one-shot migration service, two independent API containers (`app` and `app-2`) and Nginx. Nginx distributes requests between the two API containers. Both replicas use the same PostgreSQL database; all critical state and idempotency keys are stored in the database, not in process memory.
 
 Useful commands:
 
-\`\`\`bash
+```bash
 make ps       # see both API replicas and infrastructure
 make logs     # follow logs
 make test     # run API integration tests against the running stack
 make down     # stop containers; keep PostgreSQL volume
 make reset    # DESTRUCTIVE: remove containers and PostgreSQL volume
-\`\`\`
+```
 
-\`make down\` deliberately preserves the database volume. \`make reset\` is the only command that deletes it.
+`make down` deliberately preserves the database volume. `make reset` is the only command that deletes it.
 
 ## GraphQL
 
 ### User balance and activity
 
-The required query works as specified. The additional \`currency\` field on monthly statistics is an additive extension: a user can own accounts in several currencies and a USD amount must not be added to an EUR amount without an exchange-rate policy.
+The required query works as specified. The additional `currency` field on monthly statistics is an additive extension: a user can own accounts in several currencies and a USD amount must not be added to an EUR amount without an exchange-rate policy.
 
-\`\`\`graphql
+```graphql
 query {
   user(name: "Alice") {
     name
@@ -56,7 +56,7 @@ query {
     }
   }
 }
-\`\`\`
+```
 
 All money values are returned as decimal strings with exactly two fractional digits. Timestamps are ISO-8601 UTC values. Transactions in an account's history include completed, held and failed records; only completed records affect the booked balance.
 
@@ -64,7 +64,7 @@ All money values are returned as decimal strings with exactly two fractional dig
 
 Every write requires a caller-generated idempotency key (8–128 characters). Repeating the same request with the same key returns the original ledger record. Reusing the key for a different operation or payload is rejected.
 
-\`\`\`graphql
+```graphql
 mutation {
   deposit(
     accountId: 101
@@ -77,9 +77,9 @@ mutation {
     createdAt
   }
 }
-\`\`\`
+```
 
-\`\`\`graphql
+```graphql
 mutation {
   withdraw(
     accountId: 101
@@ -92,9 +92,9 @@ mutation {
     createdAt
   }
 }
-\`\`\`
+```
 
-\`\`\`graphql
+```graphql
 mutation {
   transfer(
     fromAccountId: 101
@@ -108,7 +108,7 @@ mutation {
     createdAt
   }
 }
-\`\`\`
+```
 
 Rules:
 
@@ -122,10 +122,10 @@ Rules:
 
 ## Balance definitions
 
-- \`balance\`: sum of completed credits minus completed debits.
-- \`available\`: \`balance\` minus outgoing \`HELD\` transactions that have no child settlement/release record.
-- A held transaction does not change booked balance. A child \`COMPLETED\` record books the final movement; a child \`FAILED\` record releases the reservation.
-- \`FAILED\` transactions never affect balance or available funds.
+- `balance`: sum of completed credits minus completed debits.
+- `available`: `balance` minus outgoing `HELD` transactions that have no child settlement/release record.
+- A held transaction does not change booked balance. A child `COMPLETED` record books the final movement; a child `FAILED` record releases the reservation.
+- `FAILED` transactions never affect balance or available funds.
 
 ## Monthly statistics
 
@@ -135,9 +135,9 @@ Statistics are grouped by both month and currency. No implicit FX conversion is 
 
 ## Seed query results
 
-The repository's two original SQL seed migrations create the deterministic Alice, Bob and Charlie ledger. The snapshots below are the expected \`Query.user\` values before running write mutations. They use the same rules as the API: completed movements determine balance, unresolved outgoing holds reduce available, UTC month boundaries are used, and statistics are separated by currency.
+The repository's two original SQL seed migrations create the deterministic Alice, Bob and Charlie ledger. The snapshots below are the expected `Query.user` values before running write mutations. They use the same rules as the API: completed movements determine balance, unresolved outgoing holds reduce available, UTC month boundaries are used, and statistics are separated by currency.
 
-The output is presented compactly: each account contains its currency, balance, available amount, and every transaction's \`amount\` and \`createdAt\`. Monthly statistics contain \`month\`, \`currency\`, \`income\`, \`expense\` and \`count\`.
+The output is presented compactly: each account contains its currency, balance, available amount, and every transaction's `amount` and `createdAt`. Monthly statistics contain `month`, `currency`, `income`, `expense` and `count`.
 
 ### Alice
 ```json
@@ -652,11 +652,11 @@ The output is presented compactly: each account contains its currency, balance, 
 
 ## Tests
 
-\`npm run test:integration\` runs HTTP-level GraphQL tests against an already-running instance. \`make test\` runs them through Compose.
+`npm run test:integration` runs HTTP-level GraphQL tests against an already-running instance. `make test` runs them through Compose.
 
 The integration suite checks:
 
-- \`Query.user\` for Alice, Bob and Charlie, including seeded balance and available values.
+- `Query.user` for Alice, Bob and Charlie, including seeded balance and available values.
 - Deposit idempotency.
 - Two simultaneous withdrawals against a small balance: only one may succeed.
 - Atomic transfer between same-currency accounts.
@@ -665,10 +665,10 @@ GitHub Actions runs database migrations, builds the project and executes the int
 
 ## Database migration lifecycle
 
-Migrations run in the dedicated \`migrate\` service. API containers start only after that service exits successfully. This avoids two API replicas racing to initialize the database. Prisma's migration table records applied migrations. Seed rows live in the initial SQL migration and are not recreated on each application boot.
+Migrations run in the dedicated `migrate` service. API containers start only after that service exits successfully. This avoids two API replicas racing to initialize the database. Prisma's migration table records applied migrations. Seed rows live in the initial SQL migration and are not recreated on each application boot.
 
-The hardening migration converts the original floating-point amount column to \`NUMERIC(20,2)\`, adds idempotency columns and database constraints, adds indexes, and advances PostgreSQL sequences past the manually seeded IDs.
+The hardening migration converts the original floating-point amount column to `NUMERIC(20,2)`, adds idempotency columns and database constraints, adds indexes, and advances PostgreSQL sequences past the manually seeded IDs.
 
 ## Operational notes
 
-The supplied Compose credentials are for local development only. Set strong values in \`.env\` before exposing the service. Production deployment also needs TLS termination, secrets management, authentication, authorization, rate limiting, structured logging, metrics and backups; these are outside the assignment's stated API contract.
+The supplied Compose credentials are for local development only. Set strong values in `.env` before exposing the service. Production deployment also needs TLS termination, secrets management, authentication, authorization, rate limiting, structured logging, metrics and backups; these are outside the assignment's stated API contract.
